@@ -1,0 +1,421 @@
+<!DOCTYPE html>
+<html lang="zh">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>句子成分分析器</title>
+<style>
+  @import url('https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600&family=JetBrains+Mono:wght@400;500&display=swap');
+
+  * { box-sizing: border-box; margin: 0; padding: 0; }
+  body { font-family: 'Inter', sans-serif; background: #F7F6F3; color: #1A1A1A; min-height: 100vh; }
+
+  header { background: #fff; border-bottom: 1px solid #E8E6E1; padding: 14px 28px; display: flex; align-items: center; }
+  .logo { display: flex; align-items: center; gap: 10px; }
+  .logo-mark { width: 32px; height: 32px; background: #1A1A1A; border-radius: 8px; display: flex; align-items: center; justify-content: center; }
+  .logo-mark svg { width: 18px; height: 18px; fill: #fff; }
+  .logo-text { font-size: 15px; font-weight: 600; letter-spacing: -0.02em; }
+  .logo-sub { font-size: 12px; color: #888; margin-top: 1px; }
+
+  .api-bar { background: #fff; border-bottom: 1px solid #E8E6E1; padding: 12px 28px; display: flex; align-items: center; gap: 10px; }
+  .api-label { font-size: 12px; font-weight: 500; color: #666; white-space: nowrap; flex-shrink: 0; }
+  .api-input { flex: 1; font-family: 'JetBrains Mono', monospace; font-size: 12.5px; color: #1A1A1A; border: 1px solid #E0DED9; background: #FAFAF8; border-radius: 6px; padding: 7px 10px; outline: none; transition: border-color 0.15s; }
+  .api-input:focus { border-color: #1A1A1A; }
+  .save-btn { padding: 7px 14px; background: #1A1A1A; color: #fff; border: none; border-radius: 6px; font-size: 12px; font-weight: 500; cursor: pointer; white-space: nowrap; flex-shrink: 0; }
+  .save-btn:hover { background: #333; }
+  .save-hint { font-size: 11px; color: #22A055; white-space: nowrap; flex-shrink: 0; opacity: 0; transition: opacity 0.3s; }
+  .save-hint.show { opacity: 1; }
+
+  main { max-width: 960px; margin: 0 auto; padding: 36px 28px 60px; }
+  .input-section { margin-bottom: 32px; }
+  .input-label { font-size: 12px; font-weight: 500; color: #888; letter-spacing: 0.04em; text-transform: uppercase; margin-bottom: 10px; }
+  .sentence-wrap { display: flex; gap: 10px; align-items: stretch; }
+  .sentence-input { flex: 1; font-size: 16px; padding: 12px 16px; border: 1.5px solid #E0DED9; border-radius: 10px; background: #fff; outline: none; color: #1A1A1A; transition: border-color 0.15s; font-family: inherit; }
+  .sentence-input:focus { border-color: #1A1A1A; }
+  .sentence-input::placeholder { color: #BDBDB8; }
+  .analyze-btn { padding: 0 22px; background: #1A1A1A; color: #fff; border: none; border-radius: 10px; font-size: 14px; font-weight: 500; cursor: pointer; white-space: nowrap; transition: background 0.15s, transform 0.1s; font-family: inherit; display: flex; align-items: center; gap: 6px; }
+  .analyze-btn:hover { background: #333; }
+  .analyze-btn:active { transform: scale(0.98); }
+  .analyze-btn:disabled { background: #CCC; cursor: not-allowed; transform: none; }
+
+  .result-section { min-height: 260px; }
+  .empty-state { display: flex; flex-direction: column; align-items: center; justify-content: center; min-height: 220px; color: #CCC; gap: 12px; }
+  .empty-state p { font-size: 14px; }
+
+  .visual-board { background: #fff; border: 1px solid #E8E6E1; border-radius: 14px; padding: 32px 28px 28px; margin-bottom: 20px; }
+  .original-sentence { font-size: 13px; color: #999; margin-bottom: 28px; font-style: italic; }
+
+  /* ── Nested chip system ── */
+  .parts-row {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 10px;
+    align-items: flex-start;
+    margin-bottom: 32px;
+    line-height: 1;
+  }
+
+  /* A single node: label on top, content below */
+  .node {
+    display: inline-flex;
+    flex-direction: column;
+    align-items: center;
+    gap: 4px;
+  }
+  .node-label {
+    font-size: 10px;
+    font-weight: 700;
+    letter-spacing: 0.06em;
+    text-transform: uppercase;
+    white-space: nowrap;
+  }
+  .node-body {
+    padding: 8px 14px;
+    border-radius: 8px;
+    font-size: 15px;
+    font-weight: 500;
+    line-height: 1.5;
+    white-space: normal;
+    word-break: break-word;
+  }
+  /* verb gets pill shape */
+  .node.type-verb .node-body { border-radius: 50px; border-width: 1.5px; border-style: solid; }
+
+  /* Clause node: has children inside */
+  .node-clause .node-body {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 8px;
+    align-items: flex-start;
+    padding: 10px 12px 12px;
+    border-width: 2px;
+    border-style: solid;
+    border-radius: 10px;
+    font-size: inherit;
+    font-weight: inherit;
+  }
+
+  /* ── Color palette (bg / border / text / label) ── */
+  /* subject   = blue */
+  .type-subject   .node-body  { background: #DCEEFF; color: #1557A0; }
+  .type-subject   .node-label { color: #1557A0; }
+  /* verb      = red pill */
+  .type-verb      .node-body  { background: #FFDEDE; color: #A02020; border-color: #F5AAAA; }
+  .type-verb      .node-label { color: #A02020; }
+  /* object    = purple */
+  .type-object    .node-body  { background: #EAE5FF; color: #4930B8; }
+  .type-object    .node-label { color: #4930B8; }
+  /* complement/表语 = green */
+  .type-complement .node-body { background: #D4F5E4; color: #15724A; }
+  .type-complement .node-label{ color: #15724A; }
+  /* adverbial = yellow */
+  .type-adverbial .node-body  { background: #FFF0C2; color: #7A5500; }
+  .type-adverbial .node-label { color: #7A5500; }
+  /* adjective/定语 = pink */
+  .type-adjective .node-body  { background: #FFE5F3; color: #8C1F5B; }
+  .type-adjective .node-label { color: #8C1F5B; }
+  /* other     = gray */
+  .type-other     .node-body  { background: #EBEBEA; color: #555; }
+  .type-other     .node-label { color: #777; }
+
+
+  /* complement clause = green border */
+  .node-clause.type-complement .node-body { background: #F0FBF5; border-color: #6DD4A4; }
+  /* object clause = purple border */
+  .node-clause.type-object     .node-body { background: #F5F3FF; border-color: #B5A8F0; }
+  /* subject clause = blue border */
+  .node-clause.type-subject    .node-body { background: #EEF6FF; border-color: #80BFEF; }
+  /* relative clause = pink border */
+  .node-clause.type-adjective  .node-body { background: #FFF3FA; border-color: #E8A0CC; }
+  /* adverbial clause = yellow border */
+  .node-clause.type-adverbial  .node-body { background: #FFFBEE; border-color: #E0C060; }
+
+  /* ── Detail table ── */
+  .detail-table { width: 100%; border-collapse: collapse; font-size: 13.5px; }
+  .detail-table th { text-align: left; font-size: 11px; font-weight: 600; color: #999; letter-spacing: 0.05em; text-transform: uppercase; padding: 0 12px 10px; border-bottom: 1px solid #EBEBEA; }
+  .detail-table td { padding: 9px 12px; border-bottom: 1px solid #F3F2F0; vertical-align: middle; color: #333; }
+  .detail-table tr:last-child td { border-bottom: none; }
+  .indent-1 { padding-left: 28px !important; }
+  .indent-2 { padding-left: 48px !important; }
+  .chip-inline { display: inline-block; font-size: 11px; font-weight: 600; padding: 2px 8px; border-radius: 4px; }
+
+  /* ── Legend ── */
+  .legend { display: flex; flex-wrap: wrap; gap: 14px; padding: 16px 0 0; }
+  .legend-item { display: flex; align-items: center; gap: 6px; font-size: 11.5px; color: #777; }
+  .legend-dot { width: 12px; height: 12px; border-radius: 3px; flex-shrink: 0; }
+  .legend-dot.verb { border-radius: 50%; border: 1.5px solid #F5AAAA; }
+  .legend-dot.clause { border-radius: 3px; border-width: 2px; border-style: solid; background: transparent; }
+
+  .error-box { background: #FFF0F0; border: 1px solid #FFCACA; border-radius: 10px; padding: 16px 18px; font-size: 13px; color: #A02020; line-height: 1.6; }
+  .loading { display: flex; align-items: center; justify-content: center; min-height: 200px; gap: 8px; color: #AAA; font-size: 14px; }
+  .dots span { display: inline-block; width: 6px; height: 6px; background: #CCC; border-radius: 50%; margin: 0 2px; animation: bounce 1.2s infinite; }
+  .dots span:nth-child(2) { animation-delay: 0.2s; }
+  .dots span:nth-child(3) { animation-delay: 0.4s; }
+  @keyframes bounce { 0%,80%,100%{transform:translateY(0);opacity:.4} 40%{transform:translateY(-6px);opacity:1} }
+</style>
+</head>
+<body>
+
+<header>
+  <div class="logo">
+    <div class="logo-mark">
+      <svg viewBox="0 0 24 24" xmlns="http://www.w3.org/2000/svg">
+        <rect x="2" y="7" width="6" height="10" rx="1.5"/>
+        <rect x="9" y="4" width="6" height="16" rx="1.5" opacity="0.6"/>
+        <rect x="16" y="9" width="6" height="8" rx="1.5" opacity="0.35"/>
+      </svg>
+    </div>
+    <div>
+      <div class="logo-text">句子成分分析器</div>
+      <div class="logo-sub">Sentence Structure Analyzer</div>
+    </div>
+  </div>
+</header>
+
+<div class="api-bar">
+  <span class="api-label">Google AI Studio API Key</span>
+  <input type="text" id="apiKey" class="api-input" placeholder="AIzaSy..." spellcheck="false" autocomplete="off" />
+  <button class="save-btn" onclick="saveKey()">保存</button>
+  <span class="save-hint" id="saveHint">✓ 已保存</span>
+</div>
+
+<main>
+  <div class="input-section">
+    <div class="input-label">输入英文句子</div>
+    <div class="sentence-wrap">
+      <input type="text" id="sentenceInput" class="sentence-input"
+        placeholder="e.g.  She quickly gave him a beautiful gift."
+        onkeydown="if(event.key==='Enter') analyze()" />
+      <button class="analyze-btn" id="analyzeBtn" onclick="analyze()">
+        <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><polyline points="9 18 15 12 9 6"/></svg>
+        分析
+      </button>
+    </div>
+  </div>
+
+  <div class="result-section" id="resultSection">
+    <div class="empty-state">
+      <svg width="48" height="48" viewBox="0 0 48 48" fill="none"><rect x="4" y="14" width="10" height="20" rx="3" fill="#CCC"/><rect x="19" y="8" width="10" height="32" rx="3" fill="#DDD"/><rect x="34" y="18" width="10" height="16" rx="3" fill="#E5E5E5"/></svg>
+      <p>输入句子后点击分析，结果将在这里展示</p>
+    </div>
+  </div>
+
+  <div class="legend">
+    <div class="legend-item"><div class="legend-dot" style="background:#DCEEFF;"></div>主语</div>
+    <div class="legend-item"><div class="legend-dot verb" style="background:#FFDEDE;"></div>谓语</div>
+    <div class="legend-item"><div class="legend-dot" style="background:#EAE5FF;"></div>宾语</div>
+    <div class="legend-item"><div class="legend-dot" style="background:#D4F5E4;"></div>表语/补语</div>
+    <div class="legend-item"><div class="legend-dot" style="background:#FFF0C2;"></div>状语</div>
+    <div class="legend-item"><div class="legend-dot" style="background:#FFE5F3;"></div>定语</div>
+    <div class="legend-item"><div class="legend-dot clause" style="border-color:#6DD4A4;"></div>表语从句</div>
+    <div class="legend-item"><div class="legend-dot clause" style="border-color:#B5A8F0;"></div>宾语从句</div>
+    <div class="legend-item"><div class="legend-dot clause" style="border-color:#E8A0CC;"></div>定语从句</div>
+    <div class="legend-item"><div class="legend-dot clause" style="border-color:#E0C060;"></div>状语从句</div>
+    <div class="legend-item"><div class="legend-dot" style="background:#EBEBEA;"></div>其他</div>
+  </div>
+</main>
+
+<script>
+// ── Type → CSS class & Chinese label ─────────────────────────────────
+const CLAUSE_TYPES = new Set([
+  'relative clause','adjective clause','adverbial clause',
+  'noun clause','subject clause','object clause','complement clause','that clause'
+]);
+
+const TYPE_CSS = {
+  subject: 'type-subject', verb: 'type-verb', predicate: 'type-verb',
+  object: 'type-object', 'direct object': 'type-object', 'indirect object': 'type-object',
+  complement: 'type-complement', 'subject complement': 'type-complement', 'object complement': 'type-complement',
+  adverbial: 'type-adverbial', adverb: 'type-adverbial',
+  adjective: 'type-adjective', modifier: 'type-adjective',
+  'relative clause': 'type-adjective', 'adjective clause': 'type-adjective',
+  'adverbial clause': 'type-adverbial',
+  'noun clause': 'type-object', 'object clause': 'type-object', 'that clause': 'type-object',
+  'subject clause': 'type-subject',
+  'complement clause': 'type-complement',
+  other: 'type-other', parenthetical: 'type-other',
+};
+
+const TYPE_CN = {
+  subject: '主语', verb: '谓语', predicate: '谓语',
+  object: '宾语', 'direct object': '直宾', 'indirect object': '间宾',
+  complement: '补语', 'subject complement': '表语', 'object complement': '补语',
+  adverbial: '状语', adverb: '状语',
+  adjective: '定语', modifier: '定语',
+  'relative clause': '定语从句', 'adjective clause': '定语从句',
+  'adverbial clause': '状语从句',
+  'noun clause': '名词从句', 'object clause': '宾语从句', 'that clause': '宾语从句',
+  'subject clause': '主语从句',
+  'complement clause': '表语从句',
+  other: '其他', parenthetical: '插入语',
+};
+
+const CHIP_STYLE = {
+  'type-subject':    { bg: '#DCEEFF', color: '#1557A0' },
+  'type-verb':       { bg: '#FFDEDE', color: '#A02020' },
+  'type-object':     { bg: '#EAE5FF', color: '#4930B8' },
+  'type-complement': { bg: '#D4F5E4', color: '#15724A' },
+  'type-adverbial':  { bg: '#FFF0C2', color: '#7A5500' },
+  'type-adjective':  { bg: '#FFE5F3', color: '#8C1F5B' },
+  'type-other':      { bg: '#EBEBEA', color: '#555555' },
+};
+
+function getCSS(t) { return TYPE_CSS[(t||'').toLowerCase()] || 'type-other'; }
+function getCN(t)  { return TYPE_CN[(t||'').toLowerCase()]  || '其他'; }
+function isClause(t) { return CLAUSE_TYPES.has((t||'').toLowerCase()); }
+
+// ── Persist API key ───────────────────────────────────────────────────
+window.onload = () => {
+  const k = localStorage.getItem('gemini_api_key');
+  if (k) document.getElementById('apiKey').value = k;
+};
+function saveKey() {
+  localStorage.setItem('gemini_api_key', document.getElementById('apiKey').value.trim());
+  const h = document.getElementById('saveHint');
+  h.classList.add('show');
+  setTimeout(() => h.classList.remove('show'), 2000);
+}
+
+// ── Analyze ───────────────────────────────────────────────────────────
+async function analyze() {
+  const key = document.getElementById('apiKey').value.trim();
+  const sentence = document.getElementById('sentenceInput').value.trim();
+  const section = document.getElementById('resultSection');
+  const btn = document.getElementById('analyzeBtn');
+  if (!key)      { section.innerHTML = '<div class="error-box">请先输入 API Key 并保存</div>'; return; }
+  if (!sentence) { section.innerHTML = '<div class="error-box">请输入一个英文句子</div>'; return; }
+
+  btn.disabled = true;
+  section.innerHTML = '<div class="loading"><div class="dots"><span></span><span></span><span></span></div> 正在分析...</div>';
+
+  const prompt = `Analyze the grammatical structure of this English sentence: "${sentence}"
+
+Return ONLY a valid JSON array. Each element is a grammatical unit at the TOP LEVEL of the main clause.
+Subordinate clauses must be represented as nested objects with a "children" array containing their own internal components.
+
+Output format:
+[
+  {"words": "...", "type": "...", "role": "..."},
+  {"words": "...", "type": "relative clause", "role": "...", "children": [
+    {"words": "...", "type": "subject", "role": "Subject"},
+    {"words": "...", "type": "verb", "role": "Predicate"},
+    {"words": "...", "type": "object", "role": "Object"}
+  ]}
+]
+
+Example for "Some on the Right are relieved that the war, which unleashed economic chaos as Iran choked off the Strait of Hormuz, is winding down before the midterm elections in November":
+[
+  {"words": "Some on the Right", "type": "subject", "role": "Subject"},
+  {"words": "are", "type": "verb", "role": "Predicate"},
+  {"words": "relieved", "type": "subject complement", "role": "Adjective"},
+  {"words": "that the war, which unleashed economic chaos as Iran choked off the Strait of Hormuz, is winding down before the midterm elections in November", "type": "complement clause", "role": "Complement Clause", "children": [
+    {"words": "the war", "type": "subject", "role": "Subject"},
+    {"words": ", which unleashed economic chaos as Iran choked off the Strait of Hormuz,", "type": "relative clause", "role": "Relative Clause modifying 'the war'", "children": [
+      {"words": "which", "type": "subject", "role": "Subject"},
+      {"words": "unleashed", "type": "verb", "role": "Predicate"},
+      {"words": "economic chaos", "type": "object", "role": "Object"},
+      {"words": "as Iran choked off the Strait of Hormuz", "type": "adverbial clause", "role": "Adverbial Clause", "children": [
+        {"words": "Iran", "type": "subject", "role": "Subject"},
+        {"words": "choked off", "type": "verb", "role": "Predicate"},
+        {"words": "the Strait of Hormuz", "type": "object", "role": "Object"}
+      ]}
+    ]},
+    {"words": "is winding down", "type": "verb", "role": "Predicate"},
+    {"words": "before the midterm elections in November", "type": "adverbial", "role": "Adverbial"}
+  ]}
+]
+
+RULES:
+1. "type" must be one of: subject, verb, object, indirect object, complement, subject complement, object complement, adverbial, adjective, modifier, relative clause, adjective clause, adverbial clause, noun clause, subject clause, object clause, complement clause, parenthetical, other
+2. Clause types (relative clause, adverbial clause, complement clause, object clause, subject clause, noun clause) MUST have a "children" array with their internal breakdown.
+3. Simple phrases (subject, verb, object, adverbial, modifier) do NOT have children.
+4. "words" = exact text span from the original sentence including surrounding punctuation/commas.
+5. Return ONLY the JSON array. No markdown, no explanation.`;
+
+  try {
+    const resp = await fetch(
+      `https://generativelanguage.googleapis.com/v1beta/models/gemini-3.5-flash:generateContent?key=${key}`,
+      { method:'POST', headers:{'Content-Type':'application/json'},
+        body: JSON.stringify({ contents:[{ parts:[{ text: prompt }] }] }) }
+    );
+    if (!resp.ok) { const e = await resp.json(); throw new Error(e.error?.message || `HTTP ${resp.status}`); }
+    const data = await resp.json();
+    const raw = data.candidates?.[0]?.content?.parts?.[0]?.text || '';
+    const clean = raw.replace(/```json|```/g,'').trim();
+    const parts = JSON.parse(clean);
+    renderResult(sentence, parts);
+  } catch(e) {
+    section.innerHTML = `<div class="error-box"><strong>出错了</strong><br>${e.message}</div>`;
+  } finally {
+    btn.disabled = false;
+  }
+}
+
+// ── Render nested node ────────────────────────────────────────────────
+function renderNode(p) {
+  const css = getCSS(p.type);
+  const cn  = getCN(p.type);
+  const hasChildren = Array.isArray(p.children) && p.children.length > 0;
+  const clauseClass = hasChildren ? 'node-clause' : '';
+
+  let bodyContent;
+  if (hasChildren) {
+    bodyContent = p.children.map(renderNode).join('');
+  } else {
+    bodyContent = escHtml(p.words);
+  }
+
+  return `<div class="node ${clauseClass} ${css}">
+    <div class="node-label">${cn}</div>
+    <div class="node-body">${bodyContent}</div>
+  </div>`;
+}
+
+// ── Flatten for table ─────────────────────────────────────────────────
+function flattenParts(parts, depth) {
+  depth = depth || 0;
+  let rows = [];
+  for (const p of parts) {
+    rows.push({ ...p, depth });
+    if (Array.isArray(p.children) && p.children.length > 0) {
+      rows = rows.concat(flattenParts(p.children, depth + 1));
+    }
+  }
+  return rows;
+}
+
+function renderResult(sentence, parts) {
+  const section = document.getElementById('resultSection');
+  const chipsHtml = parts.map(renderNode).join('');
+
+  const flat = flattenParts(parts);
+  const rows = flat.map(p => {
+    const css = getCSS(p.type);
+    const cn  = getCN(p.type);
+    const s = CHIP_STYLE[css] || CHIP_STYLE['type-other'];
+    const indentClass = p.depth === 1 ? 'indent-1' : p.depth >= 2 ? 'indent-2' : '';
+    const prefix = p.depth > 0 ? '└ ' : '';
+    return `<tr>
+      <td class="${indentClass}" style="font-weight:500;">${prefix}${escHtml(p.words)}</td>
+      <td><span class="chip-inline" style="background:${s.bg};color:${s.color};">${cn}</span></td>
+      <td style="color:#888;">${escHtml(p.role || '')}</td>
+    </tr>`;
+  }).join('');
+
+  section.innerHTML = `
+    <div class="visual-board">
+      <div class="original-sentence">"${escHtml(sentence)}"</div>
+      <div class="parts-row">${chipsHtml}</div>
+      <table class="detail-table">
+        <thead><tr><th>词组</th><th>成分</th><th>说明</th></tr></thead>
+        <tbody>${rows}</tbody>
+      </table>
+    </div>`;
+}
+
+function escHtml(s) {
+  return String(s).replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;').replace(/"/g,'&quot;');
+}
+</script>
+</body>
+</html>
